@@ -1,0 +1,184 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role { ADMIN FUNDAE TUTOR USUARIO }
+enum FieldType { text number date select }
+enum CourseStatus { draft published }
+enum ScormVersion { v1_2 v2004 }
+enum CohortStatus { active inactive }
+enum EnrollmentStatus { enrolled in_progress completed }
+enum AuditType { login logout scorm admin }
+enum ExportType { xml1 xml2 xml3 }
+
+model User {
+  id              String   @id @default(cuid())
+  role            Role
+  nombre          String
+  apellidos       String
+  dniNie          String   @unique
+  email           String   @unique
+  telefono        String?
+  empresa         String?
+  cifEmpresa      String?
+  cnaeEmpresa     String?
+  passwordHash    String
+  consentimiento  Boolean  @default(false)
+  consentimientoAt DateTime?
+  lastLoginAt     DateTime?
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  dynamicValues   DynamicFieldValue[]
+  defaultCourses  Course[] @relation("DefaultTutor")
+  tutorCohorts    Cohort[] @relation("CohortTutor")
+  enrollments     Enrollment[] @relation("EnrollmentUser")
+  assignedEnrollments Enrollment[] @relation("AssignedBy")
+  auditLogs       AuditLog[]
+}
+
+model DynamicFieldDefinition {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  label     String
+  type      FieldType
+  required  Boolean  @default(false)
+  options   String[]
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  values    DynamicFieldValue[]
+}
+
+model DynamicFieldValue {
+  id          String   @id @default(cuid())
+  userId      String
+  fieldId     String
+  valueText   String?
+  valueNumber Float?
+  valueDate   DateTime?
+  valueSelect String?
+  createdAt   DateTime @default(now())
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  field       DynamicFieldDefinition @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+}
+
+model Course {
+  id               String   @id @default(cuid())
+  titulo           String
+  descripcion      String?
+  categoria        String?
+  duracionEstimada Int?
+  modalidad        String?
+  codigoInterno    String?
+  tags             String[]
+  idioma           String?
+  status           CourseStatus @default(draft)
+  defaultTutorId   String?
+  createdAt        DateTime @default(now())
+  defaultTutor     User? @relation("DefaultTutor", fields: [defaultTutorId], references: [id])
+  scormPackage     ScormPackage?
+  cohorts          Cohort[]
+  auditLogs        AuditLog[]
+}
+
+model ScormPackage {
+  id           String   @id @default(cuid())
+  courseId     String   @unique
+  version      ScormVersion
+  zipPath      String
+  extractPath  String
+  manifestPath String
+  launchUrl    String?
+  manifestJson Json
+  createdAt    DateTime @default(now())
+  course       Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+}
+
+model Cohort {
+  id        String   @id @default(cuid())
+  courseId  String
+  startDate DateTime
+  endDate   DateTime
+  tutorId   String
+  cupo      Int?
+  status    CohortStatus @default(active)
+  createdAt DateTime @default(now())
+  course    Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  tutor     User   @relation("CohortTutor", fields: [tutorId], references: [id])
+  enrollments Enrollment[]
+  auditLogs AuditLog[]
+}
+
+model Enrollment {
+  id           String   @id @default(cuid())
+  userId       String
+  cohortId     String
+  assignedAt   DateTime @default(now())
+  assignedById String
+  status       EnrollmentStatus @default(enrolled)
+  lastAccessAt DateTime?
+  attempts     Int @default(1)
+  user         User @relation("EnrollmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  cohort       Cohort @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  assignedBy   User @relation("AssignedBy", fields: [assignedById], references: [id])
+  scormKVs     ScormKV[]
+  aggregate    ScormAggregate?
+  auditLogs    AuditLog[]
+  @@unique([userId, cohortId])
+}
+
+model ScormKV {
+  id           String   @id @default(cuid())
+  enrollmentId String
+  attempt      Int
+  key          String
+  value        String
+  updatedAt    DateTime @updatedAt
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  @@unique([enrollmentId, attempt, key])
+}
+
+model ScormAggregate {
+  enrollmentId      String @id
+  attempt           Int
+  completionStatus  String?
+  successStatus     String?
+  lessonStatus      String?
+  scoreRaw          Float?
+  scoreScaled       Float?
+  totalTimeSeconds  Int @default(0)
+  lastCommitAt      DateTime?
+  lastTerminateAt   DateTime?
+  enrollment        Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  type         AuditType
+  userId       String?
+  cohortId     String?
+  courseId     String?
+  enrollmentId String?
+  ip           String
+  userAgent    String
+  action       String
+  details      Json
+  createdAt    DateTime @default(now())
+  user         User? @relation(fields: [userId], references: [id])
+  cohort       Cohort? @relation(fields: [cohortId], references: [id])
+  course       Course? @relation(fields: [courseId], references: [id])
+  enrollment   Enrollment? @relation(fields: [enrollmentId], references: [id])
+}
+
+model ExportTemplate {
+  id        String   @id @default(cuid())
+  type      ExportType
+  name      String
+  mapping   Json
+  active    Boolean @default(true)
+  createdAt DateTime @default(now())
+}
